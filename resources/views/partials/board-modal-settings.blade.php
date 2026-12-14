@@ -57,6 +57,34 @@
                 </button>
             </div>
 
+            <section class="mb-4 rounded-2xl border border-slate-700 bg-slate-900/40 p-4">
+                <h3 class="text-sm font-medium text-slate-200">Публичная карточка</h3>
+                @foreach(\App\Models\Board::PUBLIC_FONT_SCREENS as $screen => $range)
+                    <fieldset class="mt-3" wire:key="public-font-{{ $screen }}">
+                        <legend class="text-sm text-slate-200">{{ $range['label'] }}</legend>
+                        <div class="mt-1 grid grid-cols-2 gap-3">
+                            @foreach(\App\Models\Board::PUBLIC_FONT_SIZES as $field => $sizes)
+                                @php($currentSize = $currentBoard->{\App\Models\Board::publicFontColumn($screen, $field)})
+                                <label class="block text-xs text-slate-400">
+                                    {{ $field === 'title' ? 'Заголовок' : 'Описание' }}
+                                    <select
+                                        wire:change="setPublicFontSize('{{ $screen }}', '{{ $field }}', $event.target.value)"
+                                        wire:loading.attr="disabled"
+                                        wire:target="setPublicFontSize"
+                                        class="mt-1 block w-full rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-indigo-400 disabled:opacity-50">
+                                        <option value="auto" @selected($currentSize === null)>Авто</option>
+                                        @foreach($sizes as $size)
+                                            <option value="{{ $size }}" @selected((int) $currentSize === $size)>{{ $size }} px</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                            @endforeach
+                        </div>
+                    </fieldset>
+                @endforeach
+                <p class="mt-3 text-xs text-slate-400">Изменения автоматически сохраняются для всех публичных карточек доски.</p>
+            </section>
+
             <div class="rounded-2xl border border-slate-700 bg-slate-900/40 p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <label for="board-api-key" class="block text-sm font-medium text-slate-200">API-ключ</label>

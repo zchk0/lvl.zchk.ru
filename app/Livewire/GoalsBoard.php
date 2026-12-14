@@ -111,6 +111,18 @@ class GoalsBoard extends Component
         $this->showBoardSettingsModal = false;
     }
 
+    public function setPublicFontSize(string $screen, string $field, string $size): void
+    {
+        abort_unless(isset(Board::PUBLIC_FONT_SCREENS[$screen]), 422);
+        $sizes = Board::PUBLIC_FONT_SIZES[$field] ?? null;
+        abort_unless($sizes !== null, 422);
+        abort_unless($size === 'auto' || in_array($size, array_map('strval', $sizes), true), 422);
+
+        $board = Board::findOrFail($this->currentBoardId());
+        $board->{Board::publicFontColumn($screen, $field)} = $size === 'auto' ? null : (int) $size;
+        $board->save();
+    }
+
     public function resetBoardApiKey(): void
     {
         Board::findOrFail($this->currentBoardId())->resetApiKey();

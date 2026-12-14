@@ -101,7 +101,7 @@
 
         h1 {
             font-family: "Unbounded", sans-serif;
-            font-size: clamp(26px, 4vw, 40px);
+            overflow-wrap: anywhere;
             line-height: 1.15;
             margin: 18px 0 12px;
         }
@@ -209,6 +209,10 @@
             overflow-wrap: anywhere;
         }
 
+        .description-content .goal-description-table table {
+            font-size: 0.875em;
+        }
+
         .description-content > :first-child {
             margin-top: 0;
         }
@@ -236,15 +240,15 @@
         }
 
         .description-content h1 {
-            font-size: 24px;
+            font-size: 1.5em;
         }
 
         .description-content h2 {
-            font-size: 20px;
+            font-size: 1.25em;
         }
 
         .description-content h3 {
-            font-size: 17px;
+            font-size: 1.0625em;
         }
 
         .description-content ul,
@@ -456,6 +460,17 @@
                 transform: translateY(18px);
             }
         }
+
+        @foreach(\App\Models\Board::PUBLIC_FONT_SCREENS as $screen => $range)
+            @php
+                $titleSize = $goal->board?->{\App\Models\Board::publicFontColumn($screen, 'title')};
+                $descriptionSize = $goal->board?->{\App\Models\Board::publicFontColumn($screen, 'description')};
+            @endphp
+            @media (min-width: {{ $range['min'] }}px) {
+                .hero > h1 { font-size: {{ $titleSize ? (int) $titleSize.'px' : 'clamp(26px, 4vw, 40px)' }}; }
+                .description-content { font-size: {{ $descriptionSize ? (int) $descriptionSize.'px' : 'inherit' }}; }
+            }
+        @endforeach
 
         @media (max-width: 640px) {
             body {

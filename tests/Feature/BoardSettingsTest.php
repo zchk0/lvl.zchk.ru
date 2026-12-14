@@ -32,6 +32,41 @@ class BoardSettingsTest extends TestCase
         $this->assertArrayNotHasKey('api_key', $this->board->toArray());
     }
 
+    public function test_public_font_sizes_are_independent_and_can_be_reset(): void
+    {
+        $this->board->goals()->create([
+            'title' => 'Example', 'description' => 'Details', 'target_amount' => 100,
+            'is_public' => true, 'public_token' => 'fontTest',
+        ]);
+        $other = Board::create(['name' => 'Other', 'pin_code' => '9876']);
+        $settings = Livewire::test(GoalsBoard::class)
+            ->call('openBoardSettings')
+            ->assertSee('Публичная карточка')
+            ->call('setPublicFontSize', 'mobile', 'title', '20')
+            ->call('setPublicFontSize', 'mobile', 'description', '14')
+            ->call('setPublicFontSize', 'tablet', 'title', '28')
+            ->call('setPublicFontSize', 'tablet', 'description', '18')
+            ->call('setPublicFontSize', 'desktop', 'title', '36')
+            ->call('setPublicFontSize', 'desktop', 'description', '22');
+
+        $this->get('/share/fontTest')->assertOk()
+            ->assertSeeInOrder([
+                'min-width: 0px', 'font-size: 20px;', 'font-size: 14px;',
+                'min-width: 651px', 'font-size: 28px;', 'font-size: 18px;',
+                'min-width: 1000px', 'font-size: 36px;', 'font-size: 22px;',
+            ]);
+        $this->assertNull($other->refresh()->public_title_size);
+        $this->assertNull($other->public_description_size);
+
+        $settings->call('setPublicFontSize', 'desktop', 'title', 'auto');
+        $this->get('/share/fontTest')->assertSeeInOrder([
+            'min-width: 651px', 'font-size: 28px;', 'min-width: 1000px',
+            'clamp(26px, 4vw, 40px)', 'font-size: 22px;',
+        ]);
+        $settings->call('setPublicFontSize', 'desktop', 'description', '99')->assertStatus(422);
+        $this->assertEquals(22, $this->board->refresh()->public_description_size);
+    }
+
     public function test_new_boards_automatically_receive_distinct_keys(): void
     {
         $other = Board::create(['name' => 'Other board', 'pin_code' => '9876']);

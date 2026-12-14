@@ -2,12 +2,32 @@
 
 namespace App\Models;
 
+use App\Services\Search\GoalSearchIndex;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Goal extends Model
 {
     public const DESCRIPTION_FORMATS = ['raw', 'markdown', 'html'];
+
+    /**
+     * Регистрирует обновление поискового индекса при сохранении карточки
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (Goal $goal) {
+            if ($goal->wasRecentlyCreated || $goal->wasChanged([
+                'board_id',
+                'title',
+                'description',
+                'description_format',
+                'author_name',
+                'subgoals',
+            ])) {
+                app(GoalSearchIndex::class)->refresh($goal->id);
+            }
+        });
+    }
 
     protected $fillable = [
         'board_id',

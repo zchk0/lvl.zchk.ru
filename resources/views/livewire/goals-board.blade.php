@@ -24,7 +24,7 @@
             <div>
                 <div class="flex items-center gap-2">
                     <h1 class="text-2xl sm:text-3xl font-semibold">
-                        Цели v0.66
+                        Цели v0.67
                     </h1>
                     <button
                         type="button"
@@ -55,6 +55,7 @@
                     <input
                         type="search"
                         wire:model.live.debounce.300ms="search"
+                        aria-label="Поиск по целям, тегам, описаниям и подзадачам"
                         placeholder="Поиск по целям и тегам…"
                         class="w-full rounded-2xl bg-slate-800 border border-slate-600 pl-3 pr-10 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500
                         [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden" />
@@ -92,6 +93,9 @@
         </div>
 
         {{-- КОЛОНКИ (или одна, если выбран фильтр) --}}
+        @if($isSearch && ($visiblePriority === '4' ? $archive->isEmpty() : $highGoals->isEmpty() && $mediumGoals->isEmpty() && $lowGoals->isEmpty()))
+            <p role="status" class="py-10 text-center text-sm text-slate-400">По вашему запросу ничего не найдено.</p>
+        @endif
         <div class="grid gap-6 {{ "$colsClass $widthClass" }}">
             {{-- Высокий приоритет --}}
             @if(($visiblePriority === 'all' || $visiblePriority === '1') && !($isSearch && $highGoals->isEmpty()))
@@ -256,7 +260,7 @@
             @endif
 
             {{-- Архив --}}
-            @if($visiblePriority === '4')
+            @if($visiblePriority === '4' && !($isSearch && $archive->isEmpty()))
                 <div class="bg-slate-800 rounded-3xl p-4 flex flex-col gap-4 shadow-xl">
                     <div class="flex items-center justify-between gap-2">
                         <div>

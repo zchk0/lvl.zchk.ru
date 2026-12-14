@@ -5,6 +5,9 @@ namespace App\Livewire;
 use App\Actions\CreateGoal;
 use App\Models\Board;
 use App\Models\Goal;
+use App\Services\Search\Bm25Search;
+use App\Services\Search\SearchQuery;
+use App\Services\Search\SearchText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
@@ -47,12 +50,15 @@ class GoalsBoard extends Component
     public int $priority = 2;
     public bool $is_completed = false;
 
+    /**
+     * Формирует представление доски с учётом фильтров и поискового запроса
+     */
     public function render()
     {
         $boardId = $this->currentBoardId();
         $currentBoard = Board::findOrFail($boardId);
         $term = trim($this->search);
-        $authorNames = $this->showModal || $term !== ''
+        $authorNames = $this->showModal
             ? Goal::where('board_id', $boardId)->whereNotNull('author_name')->distinct()->pluck('author_name')
             : collect();
         $query = Goal::query()
@@ -70,33 +76,33 @@ class GoalsBoard extends Component
             $query->where('is_completed', false);
         }
 
-        // Поиск по карточкам
-        if ($term !== '' && (mb_strlen($term) > 0)) {
-            $like = '%' . mb_strtolower($term) . '%';
-            // PHP handles Cyrillic case folding even when SQLite's LOWER only handles ASCII.
-            $matchingAuthors = $authorNames
-                ->filter(static fn (string $authors): bool => mb_stripos($authors, $term) !== false)
-                ->values()->all();
-            $query->where(function ($q) use ($like, $matchingAuthors) {
-                $q->whereRaw('LOWER(title) LIKE ?', [$like])
-                    ->orWhereRaw('description LIKE ?', [$like])
-                    ->orWhereIn('author_name', $matchingAuthors);
-            });
+        $searchQuery = $term !== '' ? new SearchQuery($this->search) : null;
+        if ($searchQuery) {
+            $scores = app(Bm25Search::class)->scores($boardId, $searchQuery);
+            $query->whereIntegerInRaw('id', array_keys($scores));
         }
 
-        $goals = $query->get()->groupBy('priority');
+        $goals = $query->get();
+        if ($searchQuery) {
+            $normalized = SearchText::normalize($term);
+            // При равных оценках сохраняем исходный порядок по позиции и идентификатору
+            $goals = $goals->sortByDesc(fn(Goal $goal) => $scores[$goal->id]
+                * (SearchText::normalize($goal->title) === $normalized ? 5 : 1));
+        }
+        $goals = $goals->groupBy('priority');
 
         return view('livewire.goals-board', [
+            'searchQuery' => $searchQuery,
             'highGoals' => $goals[1] ?? collect(),
             'mediumGoals' => $goals[2] ?? collect(),
             'lowGoals' => $goals[3] ?? collect(),
             'archive' => $goals[4] ?? collect(),
             'currentBoard' => $currentBoard,
             'availableAuthorTags' => $this->showModal
-                ? $authorNames->flatMap(fn (string $authors) => Goal::parseAuthorTags($authors))
-                    ->unique(fn (string $tag) => mb_strtolower($tag))
-                    ->sortBy(fn (string $tag) => mb_strtolower($tag), SORT_NATURAL)
-                    ->values()->all()
+                ? $authorNames->flatMap(fn(string $authors) => Goal::parseAuthorTags($authors))
+                ->unique(fn(string $tag) => mb_strtolower($tag))
+                ->sortBy(fn(string $tag) => mb_strtolower($tag), SORT_NATURAL)
+                ->values()->all()
                 : [],
         ]);
     }
@@ -172,9 +178,15 @@ class GoalsBoard extends Component
         $this->showModal = true;
     }
 
+    /**
+     * Проверяет данные формы и сохраняет новую или существующую карточку
+     */
     public function save(): void
     {
-        $this->author_name = implode(', ', Goal::parseAuthorTags($this->author_name . ',' . $this->authorTagInput));
+        $this->author_name = implode(
+            ', ',
+            Goal::parseAuthorTags($this->author_name . ',' . $this->authorTagInput)
+        );
         $this->authorTagInput = '';
 
         $this->validate([
@@ -197,15 +209,19 @@ class GoalsBoard extends Component
             'description_format' => $this->description_format,
             'url' => $this->url,
             'author_name' => $this->author_name ?: null,
-            'target_amount' => $this->target_amount === '' ? 0 : (float) $this->target_amount,
-            'saved_amount' => $this->saved_amount === '' ? 0 : (float) $this->saved_amount,
+            'target_amount' => $this->target_amount === ''
+                ? 0
+                : (float) $this->target_amount,
+            'saved_amount' => $this->saved_amount === ''
+                ? 0
+                : (float) $this->saved_amount,
             'priority' => $this->priority,
             'is_completed' => $this->is_completed,
         ];
 
         if ($this->editingId) {
             $goal = $this->findGoalForCurrentBoard($this->editingId);
-            $goal->update($data);
+            DB::transaction(fn() => $goal->update($data));
         } else {
             app(CreateGoal::class)->handle($this->currentBoardId(), $data);
         }
@@ -239,18 +255,20 @@ class GoalsBoard extends Component
             if (!is_array($column)) {
                 continue;
             }
-
-            $priority = isset($column['priority']) ? (int) $column['priority'] : null;
+            $priority = isset($column['priority'])
+                ? (int) $column['priority']
+                : null;
             if (!in_array($priority, [1, 2, 3, 4], true)) {
                 continue;
             }
-
             $ids = $column['ids'] ?? [];
             if (!is_array($ids)) {
                 continue;
             }
 
-            $ids = array_values(array_filter(array_map('intval', $ids), static fn ($id) => $id > 0));
+            $ids = array_values(
+                array_filter(array_map('intval', $ids), static fn($id) => $id > 0)
+            );
 
             $normalized[$priority] = $ids;
         }
@@ -294,7 +312,7 @@ class GoalsBoard extends Component
             ->orderBy('position')
             ->orderBy('id')
             ->pluck('id')
-            ->map(static fn ($goalId) => (int) $goalId)
+            ->map(static fn($goalId) => (int) $goalId)
             ->all();
 
         $index = array_search($goal->id, $ids, true);
@@ -302,7 +320,9 @@ class GoalsBoard extends Component
             return;
         }
 
-        $swapIndex = $direction === 'up' ? $index - 1 : $index + 1;
+        $swapIndex = $direction === 'up'
+            ? $index - 1
+            : $index + 1;
         if ($swapIndex < 0 || $swapIndex >= count($ids)) {
             return;
         }
@@ -334,7 +354,7 @@ class GoalsBoard extends Component
             ->orderBy('position')
             ->orderBy('id')
             ->pluck('id')
-            ->map(static fn ($goalId) => (int) $goalId)
+            ->map(static fn($goalId) => (int) $goalId)
             ->all();
 
         $index = array_search($goal->id, $ids, true);
@@ -371,7 +391,11 @@ class GoalsBoard extends Component
         });
 
         if ($newSubgoalId !== null) {
-            $this->dispatch('subgoal-created', goalId: $goalId, subgoalId: $newSubgoalId);
+            $this->dispatch(
+                'subgoal-created',
+                goalId: $goalId,
+                subgoalId: $newSubgoalId
+            );
         }
     }
 
@@ -385,7 +409,11 @@ class GoalsBoard extends Component
         $normalizedTitle = trim((string) preg_replace('/\s+/u', ' ', $title));
         $newSubgoalId = null;
 
-        $this->updateSubgoalsForGoal($goalId, function (array $subgoals) use ($subgoalId, $normalizedTitle, &$newSubgoalId): array {
+        $this->updateSubgoalsForGoal($goalId, function (array $subgoals) use (
+            $subgoalId,
+            $normalizedTitle,
+            &$newSubgoalId
+        ): array {
             $currentIndex = null;
 
             foreach ($subgoals as $index => &$subgoal) {
@@ -421,7 +449,11 @@ class GoalsBoard extends Component
         });
 
         if ($newSubgoalId !== null) {
-            $this->dispatch('subgoal-created', goalId: $goalId, subgoalId: $newSubgoalId);
+            $this->dispatch(
+                'subgoal-created',
+                goalId: $goalId,
+                subgoalId: $newSubgoalId
+            );
         }
     }
 
@@ -480,7 +512,7 @@ class GoalsBoard extends Component
         $this->updateSubgoalsForGoal($goalId, function (array $subgoals) use ($subgoalId): array {
             return array_values(array_filter(
                 $subgoals,
-                static fn (array $subgoal): bool => ($subgoal['id'] ?? '') !== $subgoalId
+                static fn(array $subgoal): bool => ($subgoal['id'] ?? '') !== $subgoalId
             ));
         });
     }
@@ -491,7 +523,7 @@ class GoalsBoard extends Component
             array_map(static function ($id): string {
                 return is_scalar($id) ? trim((string) $id) : '';
             }, $orderedIds),
-            static fn (string $id): bool => $id !== ''
+            static fn(string $id): bool => $id !== ''
         )));
 
         if ($orderedIds === []) {
@@ -558,8 +590,10 @@ class GoalsBoard extends Component
         $this->syncSubgoalCostsToGoal($goalId, $destination);
     }
 
-    public function syncSubgoalCostsToGoal(int $goalId, string $destination = 'target'): void
-    {
+    public function syncSubgoalCostsToGoal(
+        int $goalId,
+        string $destination = 'target'
+    ): void {
         $goal = $this->findGoalForCurrentBoard($goalId);
         [$total, $count, $doneTotal] = $this->calculateSubgoalCosts($goal);
 
@@ -658,6 +692,9 @@ class GoalsBoard extends Component
         $this->is_completed = false;
     }
 
+    /**
+     * Применяет изменения к подзадачам и обновляет открытую карточку
+     */
     private function updateSubgoalsForGoal(int $goalId, callable $mutator): void
     {
         $goal = $this->findGoalForCurrentBoard($goalId);
@@ -669,7 +706,7 @@ class GoalsBoard extends Component
         }
 
         $goal->subgoals = $this->normalizeSubgoals($updatedSubgoals, false);
-        $goal->save();
+        DB::transaction(fn() => $goal->save());
 
         if ($this->viewingGoal?->id === $goal->id) {
             $this->viewingGoal = $goal->fresh();

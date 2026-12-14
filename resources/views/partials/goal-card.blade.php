@@ -1,5 +1,6 @@
 @php
 $dragEnabled = $dragEnabled ?? true;
+$searchQuery = $searchQuery ?? null;
 @endphp
 <div
     class="rounded-2xl {{ $goal->is_completed ? 'opacity-65' : '' }} bg-slate-900/70 border border-slate-700 px-3 py-3 text-sm flex flex-col gap-2 {{ $dragEnabled ? 'cursor-grab active:cursor-grabbing' : '' }}"
@@ -12,7 +13,7 @@ $dragEnabled = $dragEnabled ?? true;
             <button
                 wire:click="openView({{ $goal->id }})"
                 class="font-semibold text-slate-100 text-base leading-[1.4rem] {{ $goal->is_completed ? 'line-through text-slate-400' : '' }} text-left hover:text-indigo-300 transition cursor-pointer">
-                {{ $goal->title }}
+                {{ $searchQuery?->highlight($goal->title) ?? $goal->title }}
             </button>
             @if($goal->author_tags)
             <div class="mt-1 flex flex-wrap gap-x-2 gap-y-1">
@@ -23,7 +24,7 @@ $dragEnabled = $dragEnabled ?? true;
                         title="Найти цели с тегом {{ $tag }}"
                         class="inline-flex max-w-full items-baseline gap-px italic text-[12px] leading-4 text-slate-400 text-left hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400/60 rounded-sm transition cursor-pointer">
                         <span aria-hidden="true" class="shrink-0 text-slate-500">#</span>
-                        <span class="min-w-0 break-all">{{ $tag }}</span>
+                        <span class="min-w-0 break-all">{{ $searchQuery?->highlight($tag) ?? $tag }}</span>
                     </button>
                 @endforeach
             </div>
@@ -38,6 +39,19 @@ $dragEnabled = $dragEnabled ?? true;
             </button>
         </div>
     </div>
+
+    @if($searchQuery)
+        @php
+            $descriptionMatch = $searchQuery->excerpt(\App\Services\Search\SearchText::description($goal));
+            $subgoalMatch = $searchQuery->excerpt(\App\Services\Search\SearchText::subgoals($goal));
+        @endphp
+        @if($descriptionMatch)
+            <p class="break-words text-xs leading-5 text-slate-300">{{ $descriptionMatch }}</p>
+        @endif
+        @if($subgoalMatch)
+            <p class="break-words text-xs leading-5 text-slate-300"><span class="text-slate-400">Подзадачи · </span>{{ $subgoalMatch }}</p>
+        @endif
+    @endif
 
     <div class="text-xs text-slate-400 flex justify-between">
         @if((float) $goal->target_amount > 0 && ! $goal->is_completed)<span>Цель: {{ number_format($goal->target_amount, 0, ',', ' ') }} ₽</span>@endif
